@@ -148,11 +148,20 @@ function prefixOf(value: unknown, field: string): string {
   return trimmed
 }
 
-/** A writable scope: a prefix that names a folder, never the filesystem root. */
+/** The scope a new entry is written to: a prefix that names a folder, never the filesystem root. */
 function scopeOf(value: unknown, field: string): string {
   const scope = prefixOf(value, field)
   if (scope === '/') throw new TypeError(`${field} must name a folder, not the filesystem root`)
   return scope
+}
+
+/**
+ * The scope that owns an existing entry. Unlike {@link scopeOf} this accepts
+ * the filesystem root: an agent may write there (a session started in `/`, or
+ * a `workspace: "/"` call), and the page must be able to fix what it lists.
+ */
+function ownerScopeOf(value: unknown, field: string): string {
+  return prefixOf(value, field)
 }
 
 function textOf(value: unknown): string {
@@ -219,7 +228,7 @@ const updateRequest = codec<UpdateRequest>('UpdateRequest', (value) => {
   if (text === undefined && kind === undefined) throw new TypeError('nothing to change: give text or kind')
   return {
     type,
-    scope: scopeOf(required(object['scope'], 'scope'), 'scope'),
+    scope: ownerScopeOf(required(object['scope'], 'scope'), 'scope'),
     id,
     ...(text === undefined ? {} : { text }),
     ...(kind === undefined ? {} : { kind }),
@@ -230,7 +239,7 @@ const deleteRequest = codec<DeleteRequest>('DeleteRequest', (value) => {
   const object = strictObject(value, ['type', 'scope', 'id'])
   return {
     type: entryTypeOf(required(object['type'], 'type')),
-    scope: scopeOf(required(object['scope'], 'scope'), 'scope'),
+    scope: ownerScopeOf(required(object['scope'], 'scope'), 'scope'),
     id: idOf(required(object['id'], 'id')),
   }
 })

@@ -91,7 +91,8 @@ export class LoreMemoryAdmin {
   /**
    * Add one entry to `scope`. The folder must exist: a typo in the page's
    * scope field would otherwise confirm a write that no session can ever read.
-   * Updates and deletes keep working for folders that have since disappeared.
+   * Updates and deletes keep working for folders that have since disappeared,
+   * and for entries an agent stored at the filesystem root.
    */
   async create(request: CreateRequest): Promise<EntryResult> {
     const store = await this.store
