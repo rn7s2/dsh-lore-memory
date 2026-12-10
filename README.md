@@ -17,7 +17,7 @@ Then ask the agent in DSH to install the bundle from that directory (Plugin Mana
 
 On Linux x64, the tokenizer is upstream's Ubuntu 22.04 build, so it needs glibc 2.32 or newer (Ubuntu 22.04+, Debian 12+). Alpine and other musl-based distributions are not supported.
 
-On Windows x64, the tokenizer is upstream's MSVC build, so it needs the Microsoft Visual C++ 2015-2022 Redistributable (`MSVCP140.dll`, `VCRUNTIME140.dll`, and `VCRUNTIME140_1.dll`). Most machines that run other desktop apps already have it; without it the store reports itself as read-only with the load error, and listing and injection still work.
+On Windows x64, the tokenizer is upstream's MSVC build, so it needs the Microsoft Visual C++ 2015-2022 Redistributable (`MSVCP140.dll`, `VCRUNTIME140.dll`, and `VCRUNTIME140_1.dll`). Most machines that run other desktop apps already have it; without it the store reports itself as read-only with the load error, and listing and injection still work. The Windows build cannot open its dictionary from a path that is not plain ASCII (a user profile such as `C:\Users\张三`), so the plugin hands it the folder's 8.3 short name instead; on a volume that keeps no short names the store is read-only with that reason. In the `dbPath` setting, `~\` works like `~/`.
 
 ## Scopes
 

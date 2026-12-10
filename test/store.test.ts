@@ -1,4 +1,4 @@
-import { cpSync, writeFileSync, readFileSync } from 'node:fs'
+import { cpSync, mkdirSync, symlinkSync, writeFileSync, readFileSync } from 'node:fs'
 import { join, parse } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import { isVisible, visibleScopes } from '../src/scope.js'
 import { LoreMemoryStore } from '../src/store.js'
-import { defaultNativeRoot, verifyTokenizer } from '../src/tokenizer.js'
+import { defaultNativeRoot, tokenizerDictDir, verifyTokenizer } from '../src/tokenizer.js'
 import { FAST_RETRY, tempDir, workspaces } from './helpers.js'
 
 const opened: LoreMemoryStore[] = []
@@ -109,6 +109,67 @@ describe('store', () => {
       'On the current drive.',
     ])
     expect((await store.searchUnderAsync('lore', '/', 'drive', 8)).map((entry) => entry.text)).toHaveLength(2)
+  })
+
+  it.runIf(process.platform === 'win32')('lists a UNC share root together with the folders below it', async () => {
+    const root = tempDir()
+    const store = await open(join(root, 'db.sqlite'))
+    // `realpath` names a share root without a trailing separator.
+    await store.add('lore', '\\\\server\\share', 'At the share root.', null, user)
+    await store.add('lore', '\\\\server\\share\\team', 'In a share folder.', null, user)
+    await store.add('lore', '\\\\server\\share-other', 'On a sibling share.', null, user)
+
+    for (const prefix of ['\\\\server\\share', '\\\\server\\share\\', '//server/share']) {
+      expect((await store.listUnderAsync('lore', prefix)).map((entry) => entry.text)).toEqual(['At the share root.', 'In a share folder.'])
+      expect((await store.searchUnderAsync('lore', prefix, 'share', 8)).map((entry) => entry.text).sort()).toEqual([
+        'At the share root.',
+        'In a share folder.',
+      ])
+    }
+    expect((await store.listUnderAsync('lore', '\\\\server\\share\\team')).map((entry) => entry.text)).toEqual(['In a share folder.'])
+  })
+
+  it('hands the Windows tokenizer an ASCII dictionary path, or refuses instead of crashing', () => {
+    const root = tempDir()
+    const plain = join(root, 'plain')
+    const wide = join(root, '张三')
+    mkdirSync(wide)
+    symlinkSync(wide, plain, process.platform === 'win32' ? 'junction' : 'dir')
+    const other = join(root, 'other')
+    mkdirSync(other)
+
+    // Off Windows, and for an ASCII path, the folder is used as it is.
+    expect(tokenizerDictDir(wide, 'darwin', () => plain)).toEqual({ ok: true, dictDir: wide })
+    expect(tokenizerDictDir(other, 'win32', () => undefined)).toEqual({ ok: true, dictDir: other })
+    // A non-ASCII Windows path is replaced by its short form when that names the same folder.
+    expect(tokenizerDictDir(wide, 'win32', () => plain)).toEqual({ ok: true, dictDir: plain })
+    // No short form, a non-ASCII one, or one that names another folder: refused with the reason.
+    for (const resolver of [() => undefined, () => join(root, '李四'), () => other]) {
+      expect(tokenizerDictDir(wide, 'win32', resolver)).toMatchObject({ ok: false, reason: expect.stringContaining('plain ASCII') })
+    }
+    // `verifyTokenizer` reports the refusal, so the store becomes read-only.
+    const nativeRoot = join(root, '插件', 'native-simple')
+    cpSync(defaultNativeRoot(), nativeRoot, { recursive: true })
+    expect(verifyTokenizer(nativeRoot, 'win32', 'x64', () => undefined)).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining('plain ASCII'),
+    })
+  })
+
+  it.runIf(process.platform === 'win32')('searches with the tokenizer installed under a non-ASCII folder', async () => {
+    // A user profile such as C:\Users\张三: the vendored DLL would abort the
+    // process if it were handed this path directly.
+    const root = tempDir()
+    const nativeRoot = join(root, '用户 & 100%', 'native-simple')
+    cpSync(defaultNativeRoot(), nativeRoot, { recursive: true })
+    const store = await open(join(root, 'db.sqlite'), nativeRoot)
+    if (store.status().state !== 'ready') {
+      // A volume without 8.3 short names: read-only with the reason, never a crash.
+      expect(store.status()).toMatchObject({ state: 'read-only', reason: expect.stringContaining('plain ASCII') })
+      return
+    }
+    await store.add('lore', 'C:\\work', '使用 pnpm 管理依赖。', null, user)
+    expect((await store.search('lore', 'C:\\work', '依赖', 8)).map((entry) => entry.text)).toEqual(['使用 pnpm 管理依赖。'])
   })
 
   it('searches at and below a path prefix with the shared bm25 ranking', async () => {

@@ -7,9 +7,19 @@
  * Host, the Remote codec, and the browser bundle share one model. The path
  * family is decided per string, not from the running platform: the tests call
  * them with both families on every platform.
+ *
+ * Each family splits on its own separator only. A backslash is an ordinary
+ * character in a POSIX folder name (`/work/a\b` is one folder below `/work`),
+ * while a Windows path accepts either slash and is normalised to backslashes.
  */
 
 const WINDOWS_DRIVE = /^[A-Za-z]:[\\/]/
+
+/**
+ * A UNC share root: `\\server\share`, single separators, followed by a
+ * separator or the end. Device paths (`\\?\…`, `\\.\…`) are not shares.
+ */
+const UNC_ROOT = /^[\\/]{2}([^\\/?.][^\\/]*|\.[^\\/]+)[\\/]([^\\/]+)(?=[\\/]|$)/
 
 /** Whether `path` is written in Windows syntax (drive letter or UNC share). */
 export function isWindowsPath(path: string): boolean {
@@ -18,14 +28,14 @@ export function isWindowsPath(path: string): boolean {
 
 /**
  * The root of an absolute path: `/` for POSIX, `C:\` for a drive, and
- * `\\server\share\` for a UNC path. Empty when `path` is relative.
+ * `\\server\share\` for a UNC path. Empty when `path` is relative or is not a
+ * well-formed share (`\\server` alone, a doubled separator, a device path).
  */
 export function pathRoot(path: string): string {
   if (WINDOWS_DRIVE.test(path)) return `${path.slice(0, 2)}\\`
   if (path.startsWith('\\\\')) {
-    const parts = path.slice(2).split(/[\\/]+/).filter((part) => part !== '')
-    // `\\server` alone is not an absolute path: a share is required.
-    return parts.length >= 2 ? `\\\\${parts[0]}\\${parts[1]}\\` : ''
+    const match = UNC_ROOT.exec(path)
+    return match === null ? '' : `\\\\${match[1]}\\${match[2]}\\`
   }
   return path.startsWith('/') ? '/' : ''
 }
@@ -37,8 +47,9 @@ export function pathSeparator(path: string): '/' | '\\' {
 
 /**
  * A path with trailing separators removed and, for a Windows path, one
- * separator style (backslash). Duplicate inner separators are kept, so callers
- * can still reject them.
+ * separator style (backslash). A root keeps its canonical form: `/`, `C:\`,
+ * and `\\server\share` (no trailing separator, as `realpath` returns it).
+ * Duplicate inner separators are kept, so callers can still reject them.
  */
 export function normalizePath(path: string): string {
   if (!isWindowsPath(path)) {
@@ -47,11 +58,10 @@ export function normalizePath(path: string): string {
   }
   const unified = path.replace(/\//g, '\\')
   const root = pathRoot(unified)
-  if (root === '' || unified.length <= root.length) {
-    // A UNC share root has no trailing separator; a drive root (`C:\`) keeps it.
-    return root.startsWith('\\\\') && unified === root ? root.slice(0, -1) : unified
-  }
-  return unified.replace(/\\+$/, '')
+  if (root === '') return unified
+  const trimmed = unified.replace(/\\+$/, '')
+  if (trimmed.length >= root.length) return trimmed
+  return root.startsWith('\\\\') ? root.slice(0, -1) : root
 }
 
 /** Whether `path` is absolute in its own family. */
@@ -62,32 +72,26 @@ export function isAbsolutePath(path: string): boolean {
 /** Whether `path` names a filesystem root (`/`, `C:\`, or a UNC share root). */
 export function isRootPath(path: string): boolean {
   const root = pathRoot(path)
-  if (root === '') return false
-  const normalized = normalizePath(path)
-  return normalized === root || `${normalized}${pathSeparator(path)}` === root
+  return root !== '' && normalizePath(path) === normalizePath(root)
 }
 
 /** The segments below the root, with empty segments kept so callers can reject them. */
 export function pathSegments(path: string): string[] {
   const normalized = normalizePath(path)
+  const separator = pathSeparator(normalized)
   const root = pathRoot(normalized)
-  if (root === '') return normalized === '' ? [] : normalized.split(/[\\/]/)
-  const rest = normalized.slice(root.length)
-  return rest === '' ? [] : rest.split(/[\\/]/)
+  if (root === '') return normalized === '' ? [] : normalized.split(separator)
+  const rest = normalized.slice(Math.min(root.length, normalized.length))
+  return rest === '' ? [] : rest.split(separator)
 }
 
-/** The parent folder, or the path itself when it is a root. */
+/** The parent folder, or the path itself when it is a root or relative. */
 export function parentPath(path: string): string {
   const normalized = normalizePath(path)
-  if (isRootPath(normalized)) return normalized
   const root = pathRoot(normalized)
-  if (root === '') return normalized
-  for (let index = normalized.length - 1; index >= root.length; index -= 1) {
-    const character = normalized[index]
-    if (character === '/' || character === '\\') return normalized.slice(0, index)
-  }
-  // A UNC share root keeps its canonical form: no trailing separator.
-  return normalizePath(root)
+  if (root === '' || isRootPath(normalized)) return normalized
+  const cut = normalized.lastIndexOf(pathSeparator(normalized))
+  return cut < root.length ? normalizePath(root) : normalized.slice(0, cut)
 }
 
 /**

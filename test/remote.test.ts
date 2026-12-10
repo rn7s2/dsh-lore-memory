@@ -113,6 +113,13 @@ describe('Remote descriptors', () => {
     expect(parseDelete({ type: 'lore', scope: '/work/', id: 1 })).toEqual({ type: 'lore', scope: '/work', id: 1 })
     expect(() => parseDelete({ type: 'lore', scope: 'work', id: 1 })).toThrow(/absolute path/)
     expect(() => parseDelete({ type: 'lore', scope: '/work/../x', id: 1 })).toThrow(/segments/)
+    // The same holds for a drive root and a UNC share root.
+    expect(parseDelete({ type: 'lore', scope: 'C:/', id: 1 })).toEqual({ type: 'lore', scope: 'C:\\', id: 1 })
+    expect(parseDelete({ type: 'lore', scope: 'C:\\\\', id: 1 })).toEqual({ type: 'lore', scope: 'C:\\', id: 1 })
+    expect(parseUpdate({ type: 'lore', scope: '\\\\server\\share\\', id: 1, text: 'x' })).toMatchObject({ scope: '\\\\server\\share' })
+    expect(() => parseCreate({ type: 'lore', scope: 'C:\\', text: 'x' })).toThrow(/filesystem root/)
+    expect(() => parseCreate({ type: 'lore', scope: '\\\\server\\share', text: 'x' })).toThrow(/filesystem root/)
+    expect(() => parseDelete({ type: 'lore', scope: '\\\\?\\C:\\work', id: 1 })).toThrow(/absolute path/)
     expect(parseEntries({ type: 'lore', prefix: '/', query: '  pnpm  ' })).toEqual({ type: 'lore', prefix: '/', query: 'pnpm' })
     expect(parseEntries({ type: 'lore', prefix: '/' })).toEqual({ type: 'lore', prefix: '/' })
     expect(parseEntries({ type: 'lore', prefix: '/', query: '   ' })).toEqual({ type: 'lore', prefix: '/' })
@@ -333,6 +340,21 @@ describe('page path arithmetic', () => {
       ['\\\\server\\share', '\\\\server\\share'],
       ['data', '\\\\server\\share\\data'],
     ])
+    expect(lastSegment('\\\\server\\share')).toBe('\\\\server\\share')
+    expect(childrenOf([share, { path: '\\\\server\\share', lore: 1, memory: 0 }], '\\\\server\\share')).toEqual([share])
+    expect(totalsOf([share, { path: '\\\\server\\share', lore: 1, memory: 0 }], '\\\\server\\share')).toEqual({ lore: 3, memory: 0 })
+  })
+
+  it('keeps a backslash inside a POSIX folder name', () => {
+    const posix = [{ path: '/work/a\\b', lore: 1, memory: 0 }]
+    expect(childrenOf(posix, '/work')).toEqual([{ path: '/work/a\\b', lore: 1, memory: 0 }])
+    expect(crumbsOf('/work/a\\b').map((crumb) => [crumb.label, crumb.path])).toEqual([
+      ['work', '/work'],
+      ['a\\b', '/work/a\\b'],
+    ])
+    expect(lastSegment('/work/a\\b')).toBe('a\\b')
+    expect(totalsOf(posix, '/work/a')).toEqual({ lore: 0, memory: 0 })
+    expect(isScopePath('/work/a\\b')).toBe(true)
   })
 })
 

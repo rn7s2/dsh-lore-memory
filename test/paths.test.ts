@@ -37,6 +37,16 @@ describe('POSIX path arithmetic', () => {
     expect(isUnderPath('/work', '/work/acme')).toBe(false)
     expect(isUnderPath('/work', '/')).toBe(true)
   })
+
+  it('treats a backslash as an ordinary character in a POSIX folder name', () => {
+    expect(isWindowsPath('/work/a\\b')).toBe(false)
+    expect(pathSegments('/work/a\\b')).toEqual(['work', 'a\\b'])
+    expect(parentPath('/work/a\\b')).toBe('/work')
+    expect(normalizePath('/work/a\\')).toBe('/work/a\\')
+    expect(isUnderPath('/work/a\\b', '/work/a')).toBe(false)
+    expect(isUnderPath('/work/a\\b', '/work')).toBe(true)
+    expect(visibleScopes('/work/a\\b')).toEqual(['/work/a\\b', '/work', '/'])
+  })
 })
 
 describe('Windows path arithmetic', () => {
@@ -65,6 +75,14 @@ describe('Windows path arithmetic', () => {
     expect(isUnderPath('C:\\work', '/')).toBe(true)
   })
 
+  it('keeps a drive root when trailing separators repeat', () => {
+    expect(normalizePath('C:\\\\')).toBe('C:\\')
+    expect(normalizePath('C://')).toBe('C:\\')
+    expect(normalizePath('C:\\work\\\\')).toBe('C:\\work')
+    expect(isRootPath('C:\\\\')).toBe(true)
+    expect(pathSegments('C:\\\\')).toEqual([])
+  })
+
   it('handles UNC shares', () => {
     const share = '\\\\server\\share'
     expect(isWindowsPath(`${share}\\folder`)).toBe(true)
@@ -77,6 +95,16 @@ describe('Windows path arithmetic', () => {
     expect(isUnderPath(`${share}\\folder\\deep`, share)).toBe(true)
     expect(isUnderPath(`${share}-other`, share)).toBe(false)
     expect(visibleScopes(`${share}\\folder`)).toEqual([`${share}\\folder`, share])
+    // `resolve` gives a share root a trailing separator; it normalises away.
+    expect(normalizePath(`${share}\\`)).toBe(share)
+    expect(visibleScopes(`${share}\\`)).toEqual([share])
+  })
+
+  it('refuses malformed shares and device paths as absolute paths', () => {
+    for (const path of ['\\\\server', '\\\\server\\', '\\\\server\\\\share', '\\\\\\server\\share', '\\\\?\\C:\\work', '\\\\.\\pipe\\x']) {
+      expect(pathRoot(path)).toBe('')
+      expect(isAbsolutePath(path)).toBe(false)
+    }
   })
 })
 

@@ -12,7 +12,7 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
 import { setTimeout as sleep } from 'node:timers/promises'
 
 import { StoreError, errorMessage, isBusyError } from './errors.js'
-import { isRootPath, pathSeparator } from './paths.js'
+import { isRootPath, normalizePath, pathRoot, pathSeparator } from './paths.js'
 import { visibleScopes } from './scope.js'
 import { type Tokenizer, verifyTokenizer } from './tokenizer.js'
 import { MEMORY_KINDS, type Author, type Entry, type EntryType, type MemoryKind, isMemoryKind } from './types.js'
@@ -336,30 +336,12 @@ export class LoreMemoryStore {
    */
   async listUnderAsync(type: EntryType, prefix: string, limit?: number): Promise<Entry[]> {
     const db = this.requireDb()
-    if (!isAbsolute(prefix)) throw new StoreError('INVALID', `prefix must be an absolute path: ${prefix}`)
-    const base = resolve(prefix)
-    const allScopes = prefix === '/'
+    const scope = prefixFilter(prefix)
     const bound = limit ?? -1
     return await this.withRetry(() => {
-      const rows = allScopes
-        ? (db
-            .prepare(`SELECT ${ENTRY_COLUMNS} FROM entries e WHERE e.type = ? ORDER BY e.scope ASC, e.id ASC LIMIT ?`)
-            .all(type, bound) as unknown as EntryRow[])
-        : isRootPath(base)
-          ? (db
-              .prepare(
-                `SELECT ${ENTRY_COLUMNS} FROM entries e
-                  WHERE e.type = ? AND (e.scope = ? OR substr(e.scope, 1, length(?)) = ?)
-                  ORDER BY e.scope ASC, e.id ASC LIMIT ?`,
-              )
-              .all(type, base, base, base, bound) as unknown as EntryRow[])
-          : (db
-              .prepare(
-                `SELECT ${ENTRY_COLUMNS} FROM entries e
-                  WHERE e.type = ? AND (e.scope = ? OR substr(e.scope, 1, length(?) + 1) = ?)
-                  ORDER BY e.scope ASC, e.id ASC LIMIT ?`,
-              )
-              .all(type, base, base, `${base}${pathSeparator(base)}`, bound) as unknown as EntryRow[])
+      const rows = db
+        .prepare(`SELECT ${ENTRY_COLUMNS} FROM entries e WHERE e.type = ?${scope.clause} ORDER BY e.scope ASC, e.id ASC LIMIT ?`)
+        .all(type, ...scope.params, bound) as unknown as EntryRow[]
       return rows.map(toEntry)
     })
   }
@@ -422,18 +404,8 @@ export class LoreMemoryStore {
   /** Entries at or below `prefix` matching any term of `query`, best first. */
   async searchUnderAsync(type: EntryType, prefix: string, query: string, limit: number): Promise<Entry[]> {
     const db = this.requireDb()
-    if (!isAbsolute(prefix)) throw new StoreError('INVALID', `prefix must be an absolute path: ${prefix}`)
+    const scope = prefixFilter(prefix)
     this.requireSearchable()
-    const base = resolve(prefix)
-    const scope =
-      prefix === '/'
-        ? { clause: '', params: [] as SQLInputValue[] }
-        : isRootPath(base)
-          ? { clause: ' AND (e.scope = ? OR substr(e.scope, 1, length(?)) = ?)', params: [base, base, base] as SQLInputValue[] }
-          : {
-              clause: ' AND (e.scope = ? OR substr(e.scope, 1, length(?) + 1) = ?)',
-              params: [base, base, `${base}${pathSeparator(base)}`] as SQLInputValue[],
-            }
     return await this.withRetry(() => this.rankedSearch(db, type, query, scope, limit))
   }
 
@@ -526,6 +498,23 @@ export class LoreMemoryStore {
       return current
     })
   }
+}
+
+/**
+ * The SQL predicate for "stored at `prefix` or below it". `/` is the page's
+ * virtual root and selects every scope, on every platform (on Windows it is
+ * not the root of the current drive). A root such as `C:\` or `\\server\share`
+ * selects the scopes under it; any other prefix selects itself and the scopes
+ * below it on whole path components. Stored scopes are normalised paths, so
+ * the prefix is normalised the same way: a UNC share root is stored without
+ * its trailing separator, which `resolve` would add back.
+ */
+function prefixFilter(prefix: string): { readonly clause: string; readonly params: readonly SQLInputValue[] } {
+  if (!isAbsolute(prefix)) throw new StoreError('INVALID', `prefix must be an absolute path: ${prefix}`)
+  if (prefix === '/') return { clause: '', params: [] }
+  const base = normalizePath(resolve(prefix))
+  const under = isRootPath(base) ? pathRoot(base) : `${base}${pathSeparator(base)}`
+  return { clause: ' AND (e.scope = ? OR substr(e.scope, 1, length(?)) = ?)', params: [base, under, under] }
 }
 
 function rollback(db: DatabaseSync): void {

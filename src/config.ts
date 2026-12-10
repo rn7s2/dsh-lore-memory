@@ -17,7 +17,7 @@ export const Config = z.object({
   dbPath: z
     .string()
     .default(DEFAULT_DB_PATH)
-    .description('SQLite database holding lore and memory. The default is shared by all DSH profiles on this machine; `~/` expands to the home folder.'),
+    .description('SQLite database holding lore and memory. The default is shared by all DSH profiles on this machine; `~/` (or `~\\` on Windows) expands to the home folder.'),
   searchLimitDefault: z
     .natural()
     .min(1)
@@ -31,10 +31,16 @@ export interface ResolvedConfig {
   readonly searchLimitDefault: number
 }
 
-export function resolveConfig(config: LoreMemoryConfig = {}): ResolvedConfig {
+/**
+ * Resolve the plugin config. `~/` expands to the home folder; on Windows `~\`
+ * does too, since a backslash is the native separator there (on POSIX it is an
+ * ordinary file-name character, so `~\x` stays a relative path and is refused).
+ */
+export function resolveConfig(config: LoreMemoryConfig = {}, platform: string = process.platform): ResolvedConfig {
   const raw = typeof config.dbPath === 'string' && config.dbPath.trim() !== '' ? config.dbPath.trim() : DEFAULT_DB_PATH
+  const home = platform === 'win32' ? /^~(?:[\\/]|$)/ : /^~(?:\/|$)/
   let dbPath: string
-  if (raw === '~' || raw.startsWith('~/')) dbPath = normalize(join(homedir(), raw.slice(1)))
+  if (home.test(raw)) dbPath = normalize(join(homedir(), raw.slice(1)))
   else if (isAbsolute(raw)) dbPath = normalize(raw)
   else throw new Error(`dsh-lore-memory: dbPath must be absolute or start with ~/ (got ${JSON.stringify(raw)})`)
   const limit = config.searchLimitDefault ?? DEFAULT_SEARCH_LIMIT

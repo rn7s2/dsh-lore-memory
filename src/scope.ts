@@ -41,9 +41,11 @@ export function isVisible(scope: string, workspace: string): boolean {
  */
 export async function canonicalWorkspace(path: string): Promise<string> {
   if (!isAbsolute(path)) throw new Error(`workspace path must be absolute: ${path}`)
-  const normalized = resolve(path)
+  // `normalizePath` keeps one form for every root: `resolve` gives a UNC share
+  // root a trailing separator that `realpath` drops.
+  const normalized = normalizePath(resolve(path))
   try {
-    return await realpath(normalized)
+    return normalizePath(await realpath(normalized))
   } catch {
     return normalized
   }

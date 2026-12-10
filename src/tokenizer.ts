@@ -7,7 +7,8 @@
  * read-only instead of loading unknown native code.
  */
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { readFileSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -56,13 +57,74 @@ export function defaultNativeRoot(): string {
 
 const sha256 = (file: string): string => createHash('sha256').update(readFileSync(file)).digest('hex')
 
+/** Finds the 8.3 short form of a Windows path, or `undefined` when there is none. */
+export type ShortPathResolver = (path: string) => string | undefined
+
+const isAscii = (text: string): boolean => /^[\x20-\x7e]*$/.test(text)
+
+/**
+ * The 8.3 short form of an existing Windows path, from `cmd.exe`'s `%~s`
+ * expansion. `undefined` off Windows, when the volume keeps no short names, or
+ * when `cmd.exe` cannot run.
+ */
+export const windowsShortPath: ShortPathResolver = (path) => {
+  if (process.platform !== 'win32' || path.includes('"')) return undefined
+  try {
+    const result = spawnSync(process.env['ComSpec'] ?? 'cmd.exe', ['/d', '/s', '/c', `"for %I in ("${path}") do @echo %~sI"`], {
+      encoding: 'utf8',
+      timeout: 5000,
+      windowsHide: true,
+      windowsVerbatimArguments: true,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
+    const short = result.status === 0 && typeof result.stdout === 'string' ? result.stdout.trim() : ''
+    return short === '' ? undefined : short
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * The dictionary folder in a form the tokenizer can open.
+ *
+ * The Windows build opens its dictionary through narrow-character file APIs,
+ * which read the path in the system's ANSI code page, and it aborts the whole
+ * process when a dictionary file fails to open. A folder whose path is not
+ * plain ASCII (a user profile such as `C:\Users\张三`) is therefore handed over
+ * as its 8.3 short form, which is ASCII; when there is none the tokenizer is
+ * refused, leaving the store read-only instead of crashing the host.
+ */
+export function tokenizerDictDir(dictDir: string, platform: string = process.platform, shortPath: ShortPathResolver = windowsShortPath): { ok: true; dictDir: string } | { ok: false; reason: string } {
+  if (platform !== 'win32' || isAscii(dictDir)) return { ok: true, dictDir }
+  const short = shortPath(dictDir)
+  if (short !== undefined && isAscii(short)) {
+    try {
+      // `cmd.exe` expands `%VAR%` inside a path, so confirm the short form names
+      // the same folder before trusting it.
+      if (realpathSync.native(short) === realpathSync.native(dictDir)) return { ok: true, dictDir: short }
+    } catch {
+      // fall through to the refusal
+    }
+  }
+  return {
+    ok: false,
+    reason: `the search tokenizer cannot open its dictionary on Windows from a folder whose path is not plain ASCII (${dictDir}), and that folder has no 8.3 short name; install the plugin under a plain-ASCII path`,
+  }
+}
+
 /**
  * Verify the vendored tokenizer for this machine.
  * @param root - the `native/simple/` directory.
  * @param platform - defaults to the running process's platform.
  * @param arch - defaults to the running process's architecture.
+ * @param shortPath - finds a Windows 8.3 short path; a test seam.
  */
-export function verifyTokenizer(root: string = defaultNativeRoot(), platform: string = process.platform, arch: string = process.arch): TokenizerCheck {
+export function verifyTokenizer(
+  root: string = defaultNativeRoot(),
+  platform: string = process.platform,
+  arch: string = process.arch,
+  shortPath: ShortPathResolver = windowsShortPath,
+): TokenizerCheck {
   const binary = BINARY[`${platform}-${arch}`]
   if (binary === undefined) {
     return { ok: false, reason: `the search tokenizer ships for macOS (arm64 and x64), Linux x64, and Windows x64 only (this is ${platform}-${arch})` }
@@ -79,5 +141,7 @@ export function verifyTokenizer(root: string = defaultNativeRoot(), platform: st
       return { ok: false, reason: `the search tokenizer file native/simple/${file} failed its integrity check; reinstall the plugin` }
     }
   }
-  return { ok: true, tokenizer: { library: join(root, binary), dictDir: join(root, 'dict') } }
+  const dict = tokenizerDictDir(join(root, 'dict'), platform, shortPath)
+  if (!dict.ok) return dict
+  return { ok: true, tokenizer: { library: join(root, binary), dictDir: dict.dictDir } }
 }

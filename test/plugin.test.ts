@@ -47,6 +47,11 @@ describe('activation', () => {
     expect(resolveConfig({}).dbPath).toBe(a.dbPath)
     process.env.DSH_PROFILE = before
     expect(() => resolveConfig({ dbPath: 'relative.db' })).toThrow(/absolute/)
+    // `~\` is the home folder on Windows only; on POSIX a backslash is a file-name character.
+    if (process.platform === 'win32') {
+      expect(resolveConfig({ dbPath: '~\\lm\\db.sqlite' }).dbPath).toBe(resolveConfig({ dbPath: '~/lm/db.sqlite' }).dbPath)
+    }
+    expect(() => resolveConfig({ dbPath: '~\\lm.db' }, 'linux')).toThrow(/absolute/)
   })
 })
 

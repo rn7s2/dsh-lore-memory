@@ -25,11 +25,14 @@ function childOf(prefix: string, scope: string): string {
     const segment = scope.slice(1).split('/')[0] ?? ''
     return segment === '' ? '/' : `/${segment}`
   }
+  // Split on the family's own separator: `\` is an ordinary character in a
+  // POSIX folder name.
   const base = normalizePath(prefix)
-  const rest = normalizePath(scope).slice(base.length).replace(/^[\\/]+/, '')
-  const segment = rest.split(/[\\/]/)[0] ?? ''
-  if (segment === '') return ''
   const separator = pathSeparator(base)
+  let rest = normalizePath(scope).slice(base.length)
+  if (rest.startsWith(separator)) rest = rest.slice(1)
+  const segment = rest.split(separator)[0] ?? ''
+  if (segment === '') return ''
   return base.endsWith(separator) ? `${base}${segment}` : `${base}${separator}${segment}`
 }
 
@@ -95,12 +98,14 @@ export function isScopePath(value: string): boolean {
   return segments.length > 0 && segments.every((segment) => segment !== '' && segment !== '.' && segment !== '..')
 }
 
-/** The last path component, for a compact folder chip. */
+/**
+ * The last path component, for a compact folder chip. A root is labelled as
+ * its breadcrumb is: `/`, `C:`, or `\\server\share`.
+ */
 export function lastSegment(path: string): string {
   const normalized = normalizePath(path)
   if (normalized === '/') return '/'
-  const cut = Math.max(normalized.lastIndexOf('/'), normalized.lastIndexOf('\\'))
-  if (cut < 0) return normalized
-  const segment = normalized.slice(cut + 1)
-  return segment === '' ? normalized.slice(0, cut) : segment
+  if (isRootPath(normalized)) return normalized.replace(/\\$/, '')
+  const cut = normalized.lastIndexOf(pathSeparator(normalized))
+  return cut < 0 ? normalized : normalized.slice(cut + 1)
 }
