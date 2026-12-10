@@ -1,4 +1,3 @@
-import { symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { afterEach, describe, expect, it } from 'vitest'
@@ -8,7 +7,7 @@ import { activate } from '../src/index.js'
 import { PANEL_ID, buildContribution, buildDescriptors } from '../src/remote.js'
 import { en, zh } from '../src/client/locale.js'
 import { childrenOf, crumbsOf, isScopePath, lastSegment, normalizeScope, totalsOf } from '../src/client/paths.js'
-import { FAST_RETRY, FakeHost, tempDir, workspaces } from './helpers.js'
+import { FAST_RETRY, FakeHost, linkDirectory, tempDir, workspaces } from './helpers.js'
 
 const hosts: FakeHost[] = []
 afterEach(() => {
@@ -119,6 +118,22 @@ describe('Remote descriptors', () => {
     expect(parseEntries({ type: 'lore', prefix: '/', query: '   ' })).toEqual({ type: 'lore', prefix: '/' })
     expect(() => parseEntries({ type: 'lore', prefix: '/', query: 5 })).toThrow(/query must be a string/)
     expect(() => parseEntries({ type: 'lore', prefix: '/', query: 'x'.repeat(501) })).toThrow(/500 characters/)
+    // Windows paths are first-class scopes too.
+    expect(parseCreate({ type: 'lore', scope: 'C:\\work\\acme', text: 'x' })).toEqual({
+      type: 'lore',
+      scope: 'C:\\work\\acme',
+      text: 'x',
+    })
+    expect((parseCreate({ type: 'lore', scope: 'C:/work/acme/', text: 'x' }) as { scope: string }).scope).toBe('C:\\work\\acme')
+    expect(() => parseCreate({ type: 'lore', scope: 'C:\\', text: 'x' })).toThrow(/filesystem root/)
+    expect(() => parseCreate({ type: 'lore', scope: 'C:work', text: 'x' })).toThrow(/absolute path/)
+    expect(() => parseCreate({ type: 'lore', scope: 'C:\\work\\\\x', text: 'x' })).toThrow(/empty/)
+    expect(parseEntries({ type: 'lore', prefix: 'C:\\' })).toEqual({ type: 'lore', prefix: 'C:\\' })
+    expect(parseEntries({ type: 'lore', prefix: 'C:/Users/', query: '  pnpm ' })).toEqual({
+      type: 'lore',
+      prefix: 'C:\\Users',
+      query: 'pnpm',
+    })
   })
 })
 
@@ -215,7 +230,7 @@ describe('management service', () => {
     const root = tempDir()
     const { work } = workspaces(root)
     const link = join(root, 'linked-work')
-    symlinkSync(work, link)
+    linkDirectory(work, link)
     const { host, opened } = setup(root)
     await opened.store
     const service = host.provided.get('loreMemory') as any
@@ -279,6 +294,45 @@ describe('page path arithmetic', () => {
     expect(totalsOf(scopes, '/work')).toEqual({ lore: 4, memory: 6 })
     expect(totalsOf(scopes, '/')).toEqual({ lore: 5, memory: 7 })
     expect(lastSegment('/work/acme')).toBe('acme')
+  })
+
+  it('derives Windows drive roots and their children', () => {
+    const windows = [
+      { path: 'C:\\Users', lore: 1, memory: 2 },
+      { path: 'C:\\Users\\ruiqi', lore: 3, memory: 0 },
+      { path: 'D:\\data', lore: 0, memory: 4 },
+    ]
+    // `/` is the page's virtual root: on Windows its children are drive roots.
+    expect(childrenOf(windows, '/').map((child) => [child.path, child.lore, child.memory])).toEqual([
+      ['C:\\', 4, 2],
+      ['D:\\', 0, 4],
+    ])
+    expect(childrenOf(windows, 'C:\\').map((child) => [child.path, child.lore, child.memory])).toEqual([['C:\\Users', 4, 2]])
+    expect(childrenOf(windows, 'C:\\Users').map((child) => [child.path, child.lore, child.memory])).toEqual([
+      ['C:\\Users\\ruiqi', 3, 0],
+    ])
+    expect(crumbsOf('C:\\Users\\ruiqi').map((crumb) => [crumb.label, crumb.path])).toEqual([
+      ['C:', 'C:\\'],
+      ['Users', 'C:\\Users'],
+      ['ruiqi', 'C:\\Users\\ruiqi'],
+    ])
+    expect(crumbsOf('C:\\').map((crumb) => [crumb.label, crumb.path])).toEqual([['C:', 'C:\\']])
+    expect(totalsOf(windows, '/')).toEqual({ lore: 4, memory: 6 })
+    expect(totalsOf(windows, 'C:\\')).toEqual({ lore: 4, memory: 2 })
+    expect(lastSegment('C:\\Users\\ruiqi')).toBe('ruiqi')
+    expect(lastSegment('C:\\')).toBe('C:')
+    expect(normalizeScope('C:/Users///')).toBe('C:\\Users')
+    expect(isScopePath('C:\\Users')).toBe(true)
+    expect(isScopePath('C:/Users')).toBe(true)
+    expect(isScopePath('C:\\')).toBe(false)
+    expect(isScopePath('C:\\Users\\\\ruiqi')).toBe(false)
+    // A UNC share root is the first crumb, and its children build from it.
+    const share = { path: '\\\\server\\share\\data', lore: 2, memory: 0 }
+    expect(childrenOf([share], '/')).toEqual([{ path: '\\\\server\\share', lore: 2, memory: 0 }])
+    expect(crumbsOf(share.path).map((crumb) => [crumb.label, crumb.path])).toEqual([
+      ['\\\\server\\share', '\\\\server\\share'],
+      ['data', '\\\\server\\share\\data'],
+    ])
   })
 })
 

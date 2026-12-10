@@ -7,6 +7,7 @@
  * descriptors and the browser bundle mounts the same list.
  */
 import { MEMORY_KINDS, type Entry, type EntryType, type MemoryKind, isMemoryKind } from './types.js'
+import { isAbsolutePath, isRootPath, normalizePath, pathSegments } from './paths.js'
 
 /** The package name, used as the descriptor id prefix and the contribution key. */
 export const PACKAGE_NAME = 'dsh-lore-memory'
@@ -134,31 +135,35 @@ function entryTypeOf(value: unknown): EntryType {
   return value
 }
 
-/** A normalised absolute path prefix; `/` selects every scope. */
+/**
+ * A normalised absolute path prefix: `/` selects every scope. POSIX and
+ * Windows paths are both accepted; a Windows path comes back with backslash
+ * separators and no trailing separator.
+ */
 function prefixOf(value: unknown, field: string): string {
   if (typeof value !== 'string' || value.length === 0) throw new TypeError(`${field} must be a non-empty absolute path`)
-  if (!value.startsWith('/')) throw new TypeError(`${field} must be an absolute path`)
   if (/[\u0000-\u001f\u007f]/.test(value)) throw new TypeError(`${field} contains control characters`)
-  const trimmed = value.length > 1 ? value.replace(/\/+$/, '') : value
+  const trimmed = normalizePath(value)
   if (trimmed === '/') return trimmed
-  const segments = trimmed.split('/').slice(1)
-  if (segments.some((segment) => segment === '' || segment === '.' || segment === '..')) {
+  if (!isAbsolutePath(trimmed)) throw new TypeError(`${field} must be an absolute path`)
+  if (pathSegments(trimmed).some((segment) => segment === '' || segment === '.' || segment === '..')) {
     throw new TypeError(`${field} must not contain empty, "." or ".." segments`)
   }
   return trimmed
 }
 
-/** The scope a new entry is written to: a prefix that names a folder, never the filesystem root. */
+/** The scope a new entry is written to: a prefix that names a folder, never a filesystem root. */
 function scopeOf(value: unknown, field: string): string {
   const scope = prefixOf(value, field)
-  if (scope === '/') throw new TypeError(`${field} must name a folder, not the filesystem root`)
+  if (isRootPath(scope)) throw new TypeError(`${field} must name a folder, not the filesystem root`)
   return scope
 }
 
 /**
  * The scope that owns an existing entry. Unlike {@link scopeOf} this accepts
- * the filesystem root: an agent may write there (a session started in `/`, or
- * a `workspace: "/"` call), and the page must be able to fix what it lists.
+ * a filesystem root (`/`, `C:\`, or a UNC share root): an agent may write
+ * there (a session started in a root, or a `workspace` call naming one), and
+ * the page must be able to fix what it lists.
  */
 function ownerScopeOf(value: unknown, field: string): string {
   return prefixOf(value, field)

@@ -1,5 +1,5 @@
 import { cpSync, writeFileSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, parse } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
 import { afterEach, describe, expect, it } from 'vitest'
@@ -42,12 +42,13 @@ describe('store', () => {
       ['darwin', 'arm64'],
       ['darwin', 'x64'],
       ['linux', 'x64'],
+      ['win32', 'x64'],
     ]) {
       expect(verifyTokenizer(defaultNativeRoot(), platform, arch)).toMatchObject({ ok: true })
     }
-    expect(verifyTokenizer(defaultNativeRoot(), 'linux', 'arm64')).toMatchObject({
+    expect(verifyTokenizer(defaultNativeRoot(), 'win32', 'arm64')).toMatchObject({
       ok: false,
-      reason: expect.stringContaining('Linux x64'),
+      reason: expect.stringContaining('Windows x64'),
     })
   })
 
@@ -88,6 +89,26 @@ describe('store', () => {
     expect(await store.listUnderAsync('lore', '/', 1)).toHaveLength(1)
     expect(await store.listUnderAsync('lore', work, 1)).toHaveLength(1)
     await expect(store.listUnderAsync('lore', 'relative')).rejects.toThrow(/absolute path/)
+  })
+
+  it.runIf(process.platform === 'win32')('lists a Windows drive root and the virtual all-scopes root across drives', async () => {
+    const root = tempDir()
+    const { work } = workspaces(root)
+    const store = await open(join(root, 'db.sqlite'))
+    await store.add('lore', work, 'On the current drive.', null, user)
+    await store.add('lore', 'D:\\elsewhere', 'On another drive.', null, user)
+
+    // `C:\` is a folder; `/` is the page's virtual root over every drive.
+    const driveRoot = parse(root).root
+    expect((await store.listUnderAsync('lore', driveRoot)).map((entry) => entry.text)).toEqual(['On the current drive.'])
+    expect((await store.listUnderAsync('lore', '/')).map((entry) => entry.text)).toEqual([
+      'On the current drive.',
+      'On another drive.',
+    ])
+    expect((await store.searchUnderAsync('lore', driveRoot, 'drive', 8)).map((entry) => entry.text)).toEqual([
+      'On the current drive.',
+    ])
+    expect((await store.searchUnderAsync('lore', '/', 'drive', 8)).map((entry) => entry.text)).toHaveLength(2)
   })
 
   it('searches at and below a path prefix with the shared bm25 ranking', async () => {
@@ -267,6 +288,20 @@ describe('store', () => {
     expect(verifyTokenizer(nativeRoot, 'linux', 'x64')).toMatchObject({
       ok: false,
       reason: expect.stringContaining('linux-x64/libsimple.so'),
+    })
+  })
+
+  it('rejects a tampered Windows x64 binary', () => {
+    const root = tempDir()
+    const nativeRoot = join(root, 'native-simple')
+    cpSync(defaultNativeRoot(), nativeRoot, { recursive: true })
+    const library = join(nativeRoot, 'win32-x64', 'simple.dll')
+    const bytes = readFileSync(library)
+    bytes[bytes.length - 1] = bytes[bytes.length - 1]! ^ 0xff
+    writeFileSync(library, bytes)
+    expect(verifyTokenizer(nativeRoot, 'win32', 'x64')).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining('win32-x64/simple.dll'),
     })
   })
 

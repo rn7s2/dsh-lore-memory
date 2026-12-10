@@ -1,4 +1,4 @@
-import { mkdtempSync, realpathSync, mkdirSync } from 'node:fs'
+import { mkdtempSync, realpathSync, mkdirSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -9,6 +9,11 @@ export const FAST_RETRY = { budgetMs: 300, initialDelayMs: 5, maxDelayMs: 40 }
 /** A fresh real (symlink-free) temporary directory. */
 export function tempDir(prefix = 'lore-memory-'): string {
   return realpathSync(mkdtempSync(join(tmpdir(), prefix)))
+}
+
+/** A directory link; Windows needs a junction unless Developer Mode grants symlink creation. */
+export function linkDirectory(target: string, path: string): void {
+  symlinkSync(target, path, process.platform === 'win32' ? 'junction' : 'dir')
 }
 
 /** `/root/work`, `/root/work/acme`, `/root/work/acme-other`, all real folders. */

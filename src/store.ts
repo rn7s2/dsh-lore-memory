@@ -7,11 +7,12 @@
  * gives up with a `BUSY` error after the retry budget, about 5 seconds.
  */
 import { mkdirSync } from 'node:fs'
-import { dirname, isAbsolute, resolve, sep } from 'node:path'
+import { dirname, isAbsolute, resolve } from 'node:path'
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
 import { setTimeout as sleep } from 'node:timers/promises'
 
 import { StoreError, errorMessage, isBusyError } from './errors.js'
+import { isRootPath, pathSeparator } from './paths.js'
 import { visibleScopes } from './scope.js'
 import { type Tokenizer, verifyTokenizer } from './tokenizer.js'
 import { MEMORY_KINDS, type Author, type Entry, type EntryType, type MemoryKind, isMemoryKind } from './types.js'
@@ -328,27 +329,37 @@ export class LoreMemoryStore {
 
   /**
    * Entries of `type` stored at `prefix` or below it, by path then age.
-   * The prefix must be absolute; the filesystem root selects every scope.
+   * The prefix must be absolute; `/` selects every scope (the page's virtual
+   * root, which on Windows is not the root of the current drive). A Windows
+   * drive root such as `C:\` selects the scopes on that drive.
    * `limit` bounds the result and lets the index stop early.
    */
   async listUnderAsync(type: EntryType, prefix: string, limit?: number): Promise<Entry[]> {
     const db = this.requireDb()
     if (!isAbsolute(prefix)) throw new StoreError('INVALID', `prefix must be an absolute path: ${prefix}`)
     const base = resolve(prefix)
+    const allScopes = prefix === '/'
     const bound = limit ?? -1
     return await this.withRetry(() => {
-      const rows =
-        base === sep
+      const rows = allScopes
+        ? (db
+            .prepare(`SELECT ${ENTRY_COLUMNS} FROM entries e WHERE e.type = ? ORDER BY e.scope ASC, e.id ASC LIMIT ?`)
+            .all(type, bound) as unknown as EntryRow[])
+        : isRootPath(base)
           ? (db
-              .prepare(`SELECT ${ENTRY_COLUMNS} FROM entries e WHERE e.type = ? ORDER BY e.scope ASC, e.id ASC LIMIT ?`)
-              .all(type, bound) as unknown as EntryRow[])
+              .prepare(
+                `SELECT ${ENTRY_COLUMNS} FROM entries e
+                  WHERE e.type = ? AND (e.scope = ? OR substr(e.scope, 1, length(?)) = ?)
+                  ORDER BY e.scope ASC, e.id ASC LIMIT ?`,
+              )
+              .all(type, base, base, base, bound) as unknown as EntryRow[])
           : (db
               .prepare(
                 `SELECT ${ENTRY_COLUMNS} FROM entries e
                   WHERE e.type = ? AND (e.scope = ? OR substr(e.scope, 1, length(?) + 1) = ?)
                   ORDER BY e.scope ASC, e.id ASC LIMIT ?`,
               )
-              .all(type, base, base, `${base}${sep}`, bound) as unknown as EntryRow[])
+              .all(type, base, base, `${base}${pathSeparator(base)}`, bound) as unknown as EntryRow[])
       return rows.map(toEntry)
     })
   }
@@ -414,17 +425,16 @@ export class LoreMemoryStore {
     if (!isAbsolute(prefix)) throw new StoreError('INVALID', `prefix must be an absolute path: ${prefix}`)
     this.requireSearchable()
     const base = resolve(prefix)
-    return await this.withRetry(() =>
-      this.rankedSearch(
-        db,
-        type,
-        query,
-        base === sep
-          ? { clause: '', params: [] }
-          : { clause: ' AND (e.scope = ? OR substr(e.scope, 1, length(?) + 1) = ?)', params: [base, base, `${base}${sep}`] },
-        limit,
-      ),
-    )
+    const scope =
+      prefix === '/'
+        ? { clause: '', params: [] as SQLInputValue[] }
+        : isRootPath(base)
+          ? { clause: ' AND (e.scope = ? OR substr(e.scope, 1, length(?)) = ?)', params: [base, base, base] as SQLInputValue[] }
+          : {
+              clause: ' AND (e.scope = ? OR substr(e.scope, 1, length(?) + 1) = ?)',
+              params: [base, base, `${base}${pathSeparator(base)}`] as SQLInputValue[],
+            }
+    return await this.withRetry(() => this.rankedSearch(db, type, query, scope, limit))
   }
 
   /** One entry by id, if it exists with this type and is visible from `workspace`. */

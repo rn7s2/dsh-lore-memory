@@ -1,4 +1,4 @@
-import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { afterEach, describe, expect, it } from 'vitest'
@@ -7,7 +7,7 @@ import { activate, Config, MEMORY_SECTION } from '../src/index.js'
 import { resolveConfig } from '../src/config.js'
 import { memoryRequest } from '../src/commands.js'
 import { LoreMemoryStore } from '../src/store.js'
-import { FAST_RETRY, FakeHost, tempDir, workspaces } from './helpers.js'
+import { FAST_RETRY, FakeHost, linkDirectory, tempDir, workspaces } from './helpers.js'
 
 const hosts: FakeHost[] = []
 function setup(dbPath: string, config: Record<string, unknown> = {}, nativeRoot?: string) {
@@ -41,7 +41,7 @@ describe('activation', () => {
     expect(Config({})).toEqual({ dbPath: '~/.dsh/lore-memory.db', searchLimitDefault: 8 })
     expect(() => Config({ searchLimitDefault: 0 })).toThrow()
     const a = resolveConfig({})
-    expect(a.dbPath).toMatch(/\/\.dsh\/lore-memory\.db$/)
+    expect(a.dbPath).toMatch(/[\\/]\.dsh[\\/]lore-memory\.db$/)
     const before = process.env.DSH_PROFILE
     process.env.DSH_PROFILE = 'another-profile'
     expect(resolveConfig({}).dbPath).toBe(a.dbPath)
@@ -80,7 +80,7 @@ describe('§10 acceptance', () => {
     const root = tempDir()
     const { acme } = workspaces(root)
     const link = join(root, 'link-to-acme')
-    symlinkSync(acme, link)
+    linkDirectory(acme, link)
     const { host } = setup(join(root, 'db.sqlite'))
     const viaLink = await host.newAgent(link)
     const added = (await host.callTool(viaLink, 'memory', { action: 'add', kind: 'fact', text: 'Through a symlink.' })) as any
@@ -96,7 +96,7 @@ describe('§10 acceptance', () => {
     const added = (await host.callTool(atWork, 'memory', { action: 'add', kind: 'fact', text: 'Parent fact.' })) as any
     const id = added.value.entries[0].id
     const refused = await host.callTool(atAcme, 'memory', { action: 'remove', id })
-    expect(refused).toMatchObject({ ok: false, error: expect.stringContaining(`pass workspace: "${work}"`) })
+    expect(refused).toMatchObject({ ok: false, error: expect.stringContaining(`pass workspace: ${JSON.stringify(work)}`) })
 
     await host.command(atWork, 'lore', 'Parent rule.')
     host.approvalAnswer = 'allowed-once'
@@ -125,7 +125,7 @@ describe('§10 acceptance', () => {
 
     // A symlinked path to that folder is the same scope.
     const link = join(root, 'link-to-work')
-    symlinkSync(work, link)
+    linkDirectory(work, link)
     const viaLink = (await host.callTool(agent, 'memory', { action: 'update', id: broad.value.entries[0].id, kind: 'convention', workspace: link })) as any
     expect(viaLink.value.entries[0]).toMatchObject({ scope: work, kind: 'convention' })
 

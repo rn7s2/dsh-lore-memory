@@ -1,0 +1,13 @@
+# The vendored tokenizer dictionary is pinned byte for byte by
+# src/tokenizer.ts, so Git must not rewrite its line endings on checkout
+# (Git for Windows defaults to core.autocrlf=true).
+native/simple/dict/** -text
+
+# The committed esbuild output is read back byte for byte by the bundle tests,
+# so it is kept exactly as the build writes it, on every platform.
+lib/**/*.js text eol=lf
+
+# Native libraries are binary in every platform build.
+native/simple/**/*.dll binary
+native/simple/**/*.dylib binary
+native/simple/**/*.so binary

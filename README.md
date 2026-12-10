@@ -5,7 +5,7 @@ A [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) plugin tha
 - **Lore**: rules you want followed in a workspace, such as "use pnpm, never npm". Lore changes only when you ask. The model gets the current lore every turn.
 - **Memory**: knowledge the agent keeps for itself (constraints, conventions, decisions, procedures, facts). The agent curates it freely. The model gets it once, when an agent starts.
 
-Both are searchable, in Chinese as well as English (jieba segmentation plus pinyin), on macOS and Linux x64.
+Both are searchable, in Chinese as well as English (jieba segmentation plus pinyin), on macOS, Linux x64, and Windows x64.
 
 ## Install
 
@@ -17,9 +17,11 @@ Then ask the agent in DSH to install the bundle from that directory (Plugin Mana
 
 On Linux x64, the tokenizer is upstream's Ubuntu 22.04 build, so it needs glibc 2.32 or newer (Ubuntu 22.04+, Debian 12+). Alpine and other musl-based distributions are not supported.
 
+On Windows x64, the tokenizer is upstream's MSVC build, so it needs the Microsoft Visual C++ 2015-2022 Redistributable (`MSVCP140.dll`, `VCRUNTIME140.dll`, and `VCRUNTIME140_1.dll`). Most machines that run other desktop apps already have it; without it the store reports itself as read-only with the load error, and listing and injection still work.
+
 ## Scopes
 
-An entry belongs to the workspace folder it was written in. A session sees the entries of its own workspace and of every parent folder, matched on whole path components: `/work/acme` sees `/work`, while `/work/acme-other` does not see `/work/acme`. A session writes to its own workspace; a `lore` or `memory` call may name a parent folder explicitly and write there instead, so the agent can write broadly but never into a child or sibling. Workspaces are identified by their real path (symlinks resolved), so a symlinked path to a parent is the same scope. A subagent reads and writes its parent session's workspace.
+An entry belongs to the workspace folder it was written in. A session sees the entries of its own workspace and of every parent folder, matched on whole path components: `/work/acme` sees `/work`, while `/work/acme-other` does not see `/work/acme`. Windows paths work the same way (`C:\work\acme` sees `C:\work`, and the drive root `C:\` is a folder like any other). A session writes to its own workspace; a `lore` or `memory` call may name a parent folder explicitly and write there instead, so the agent can write broadly but never into a child or sibling. Workspaces are identified by their real path (symlinks resolved), so a symlinked path to a parent is the same scope; on Windows the real path also restores the on-disk casing, so two spellings of one folder are the same scope. A subagent reads and writes its parent session's workspace.
 
 ## How notes reach the model
 
@@ -52,7 +54,7 @@ Both tools take an optional `workspace`: an absolute path that is the session wo
 
 The plugin adds a **Lore & Memory** entry to the sidebar, directly under **Automation tasks**, and one page for every scope:
 
-- A breadcrumb over absolute path prefixes, starting at **All scopes**, with the child folders and their subtree counts.
+- A breadcrumb over absolute path prefixes, starting at **All scopes**, with the child folders and their subtree counts. **All scopes** covers every drive; on Windows the next crumb is the drive root (`C:`).
 - Two tabs, **Lore** and **Memory**, listing the entries stored at or below the selected prefix, with counts.
 - Add, edit, and delete in place; memory entries also pick a kind. The scope field opens prefilled with the current breadcrumb path and selected, suggests the known folders, and accepts any absolute path whose folder exists; at **All scopes** it starts empty. A fresh profile can therefore add its first entry. A new entry needs a folder below the filesystem root; edits and deletes keep working for a folder that has since disappeared, and for entries an agent stored at the root.
 - Long entries show three lines with **Show more / Show less**.
@@ -94,7 +96,7 @@ pnpm run check   # typecheck, tests, build, and verify the committed lib/ is fre
 
 The sources are in `src/`; `lib/index.js` (Host) and `lib/client.js` (browser module) are the committed esbuild output. The tests use temporary databases only.
 
-`native/simple/` vendors the unmodified macOS and Linux x64 binaries and dictionary of [wangfenjin/simple](https://github.com/wangfenjin/simple) v0.7.1 (MIT, see `native/simple/LICENSE`). Their hashes are pinned in `src/tokenizer.ts`.
+`native/simple/` vendors the unmodified macOS, Linux x64, and Windows x64 binaries and dictionary of [wangfenjin/simple](https://github.com/wangfenjin/simple) v0.7.1 (MIT, see `native/simple/LICENSE`). The Windows file keeps its upstream name, `simple.dll`. Their hashes are pinned in `src/tokenizer.ts`; `.gitattributes` stops Git from rewriting the vendored dictionary's line endings on a Windows checkout, which would otherwise break the pinned hashes.
 
 ## License
 
