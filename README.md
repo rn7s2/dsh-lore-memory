@@ -54,7 +54,7 @@ The plugin adds a **Lore & Memory** entry to the sidebar, directly under **Autom
 
 - A breadcrumb over absolute path prefixes, starting at **All scopes**, with the child folders and their subtree counts.
 - Two tabs, **Lore** and **Memory**, listing the entries stored at or below the selected prefix, with counts.
-- Add, edit, and delete in place; memory entries also pick a kind. The scope field opens prefilled with the current breadcrumb path and selected, suggests the known folders, and accepts any absolute path whose folder exists; at **All scopes** it starts empty. A fresh profile can therefore add its first entry. Edits and deletes keep working for a folder that has since disappeared.
+- Add, edit, and delete in place; memory entries also pick a kind. The scope field opens prefilled with the current breadcrumb path and selected, suggests the known folders, and accepts any absolute path whose folder exists; at **All scopes** it starts empty. A fresh profile can therefore add its first entry. A new entry needs a folder below the filesystem root; edits and deletes keep working for a folder that has since disappeared, and for entries an agent stored at the root.
 - Long entries show three lines with **Show more / Show less**.
 - Deleting asks inline beside the row's Delete action, not below the entry.
 - A search field above the list runs the same bm25 search as the `lore` and `memory` tools, scoped to the current prefix and tab.

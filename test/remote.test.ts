@@ -27,6 +27,7 @@ const byMethod = (method: string) => descriptors.find((descriptor) => descriptor
 const parseCreate = (value: unknown) => byMethod('create').parameters[0]!.codec.create().parse(value)
 const parseUpdate = (value: unknown) => byMethod('update').parameters[0]!.codec.create().parse(value)
 const parseEntries = (value: unknown) => byMethod('entries').parameters[0]!.codec.create().parse(value)
+const parseDelete = (value: unknown) => byMethod('delete').parameters[0]!.codec.create().parse(value)
 
 describe('Remote descriptors', () => {
   it('exports the five page operations with direct strict signatures', () => {
@@ -106,6 +107,13 @@ describe('Remote descriptors', () => {
     expect(() => parseUpdate({ type: 'lore', scope: '/work', id: 1, kind: 'fact' })).toThrow(/lore entries have no kind/)
     expect(() => parseUpdate({ type: 'lore', scope: '/work', id: 1 })).toThrow(/nothing to change/)
     expect(() => parseUpdate({ type: 'lore', scope: '/work', id: 0 })).toThrow(/positive integer/)
+    // An existing entry may live at the filesystem root (an agent can write
+    // there), so edits and deletes address it; only a new entry is refused.
+    expect(parseUpdate({ type: 'lore', scope: '/', id: 1, text: 'x' })).toEqual({ type: 'lore', scope: '/', id: 1, text: 'x' })
+    expect(parseDelete({ type: 'lore', scope: '/', id: 1 })).toEqual({ type: 'lore', scope: '/', id: 1 })
+    expect(parseDelete({ type: 'lore', scope: '/work/', id: 1 })).toEqual({ type: 'lore', scope: '/work', id: 1 })
+    expect(() => parseDelete({ type: 'lore', scope: 'work', id: 1 })).toThrow(/absolute path/)
+    expect(() => parseDelete({ type: 'lore', scope: '/work/../x', id: 1 })).toThrow(/segments/)
     expect(parseEntries({ type: 'lore', prefix: '/', query: '  pnpm  ' })).toEqual({ type: 'lore', prefix: '/', query: 'pnpm' })
     expect(parseEntries({ type: 'lore', prefix: '/' })).toEqual({ type: 'lore', prefix: '/' })
     expect(parseEntries({ type: 'lore', prefix: '/', query: '   ' })).toEqual({ type: 'lore', prefix: '/' })
@@ -168,6 +176,21 @@ describe('management service', () => {
     const removed = await service.delete({ type: 'lore', scope: work, id: created.entry.id })
     expect(removed.entry.id).toBe(created.entry.id)
     expect((await service.overview()).total).toEqual({ lore: 0, memory: 2 })
+  })
+
+  it('edits and deletes an entry stored at the filesystem root', async () => {
+    const root = tempDir()
+    const { host, opened } = setup(root)
+    const store = await opened.store
+    const service = host.provided.get('loreMemory') as any
+    // As an agent's `workspace: "/"` call stores it.
+    const rooted = await store.add('lore', '/', 'Everywhere rule.', null, { author: 'agent' })
+    expect((await service.entries({ type: 'lore', prefix: '/' })).entries.map((entry: any) => entry.scope)).toEqual(['/'])
+
+    const updated = await service.update({ type: 'lore', scope: '/', id: rooted.id, text: 'Everywhere rule, fixed.' })
+    expect(updated.entry).toMatchObject({ scope: '/', text: 'Everywhere rule, fixed.' })
+    expect((await service.delete({ type: 'lore', scope: '/', id: rooted.id })).entry.id).toBe(rooted.id)
+    expect((await service.overview()).total).toEqual({ lore: 0, memory: 0 })
   })
 
   it('bounds one entry page and reports the truncation', async () => {
