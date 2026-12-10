@@ -34,8 +34,8 @@ describe('built bundle', () => {
 
   it('declares the bundle manifest, display metadata, and shipped files', () => {
     const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
-    expect(pkg.version).toBe('0.4.0')
-    expect(pkg.os).toEqual(['darwin', 'linux'])
+    expect(pkg.version).toBe('0.5.0')
+    expect(pkg.os).toEqual(['darwin', 'linux', 'win32'])
     expect(pkg.dsh.bundle.patch).toBe('./cordis.patch.yml')
     expect(pkg.dsh.client).toEqual({ platform: 'web', inject: ['@deepseek-ai/dsh-api-gateway', '@deepseek-ai/dsh-client-locale'] })
     expect(pkg.exports['./client']).toBe('./lib/client.js')
