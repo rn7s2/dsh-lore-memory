@@ -1,6 +1,6 @@
 {
   "name": "dsh-lore-memory",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": false,
   "description": "Per-workspace lore (the user's rules, shown every turn) and memory (the agent's own notes, loaded once per agent) for DeepSeek Harness, searchable in Chinese and English, with a page that manages every scope.",
   "license": "MIT",
@@ -29,7 +29,7 @@
   ],
   "engines": {
     "node": ">=24",
-    "dsh": ">=0.2.1-rc.5 <0.3.0"
+    "dsh": "^0.3.0-rc.2"
   },
   "scripts": {
     "build": "node scripts/build.mjs",
@@ -60,8 +60,11 @@
   "devDependencies": {
     "@deepseek-ai/schemastery": "3.18.5",
     "@types/node": "^24.0.0",
-    "@types/react": "^18.3.12",
+    "@types/react": "~19.3.0",
+    "@types/react-dom": "~19.3.0",
     "esbuild": "^0.25.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "^5.9.2",
     "vitest": "^3.2.4"
   }
