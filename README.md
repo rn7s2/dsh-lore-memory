@@ -15,6 +15,8 @@ git clone https://github.com/rn7s2/dsh-lore-memory.git
 
 Then ask the agent in DSH to install the bundle from that directory (Plugin Manager → `install_bundle` with the absolute path). The package ships its built `lib/` and the vendored tokenizer, so it has no install scripts and no runtime dependencies.
 
+Requires DeepSeek Harness **0.3.0-rc.2+** (below 0.4.0) and Node.js 24.22.3+ in the 24.x line or 26.13.1+.
+
 On Linux x64, the tokenizer is upstream's Ubuntu 22.04 build, so it needs glibc 2.32 or newer (Ubuntu 22.04+, Debian 12+). Alpine and other musl-based distributions are not supported.
 
 On Windows x64, the tokenizer is upstream's MSVC build, so it needs the Microsoft Visual C++ 2015-2022 Redistributable (`MSVCP140.dll`, `VCRUNTIME140.dll`, and `VCRUNTIME140_1.dll`). Most machines that run other desktop apps already have it; without it the store reports itself as read-only with the load error, and listing and injection still work. The Windows build cannot open its dictionary from a path that is not plain ASCII (a user profile such as `C:\Users\张三`), so the plugin hands it the folder's 8.3 short name instead; on a volume that keeps no short names the store is read-only with that reason. In the `dbPath` setting, `~\` works like `~/`.
